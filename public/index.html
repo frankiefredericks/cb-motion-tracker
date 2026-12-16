@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Community Board Motion Tracker</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body data-page="index">
+<div class="topbar"><a class="brand" href="/">⚖ Community Board Motion Tracker</a><span class="spacer"></span><span id="nav"></span></div>
+<div class="wrap">
+  <div class="card">
+    <h1>Follow your community board meeting live</h1>
+    <p class="muted">See the motion on the floor, amendments as they are offered, and how each vote turned out, in real time. Built for New York City community boards using Robert&#39;s Rules of Order.</p>
+    <label for="q">Find a board</label>
+    <input id="q" placeholder="e.g. Queens Community Board 1" autocomplete="off">
+  </div>
+  <div class="card"><table><thead><tr><th>Board</th><th>Borough</th><th></th></tr></thead><tbody id="boards"></tbody></table></div>
+  <div class="card"><h2>Run meetings for your board</h2><p class="muted">Board chairs, district managers and parliamentarians can create a free account for their board.</p><div class="row"><a class="btn" href="/signup">Create a board account</a><a class="btn btn-ghost" href="/login">Sign in</a></div></div>
+</div>
+<script src="/js/rules.js"></script>
+<script src="/js/common.js"></script>
+<script src="/js/pages.js"></script>
+</body>
+</html>

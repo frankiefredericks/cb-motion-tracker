@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Motion Display</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/display.css">
+</head>
+<body>
+<div class="screen" id="screen">
+  <header>
+    <div>
+      <div class="board" id="boardName">Loading…</div>
+      <div class="meeting" id="meetingTitle"></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="quorum" id="quorum" hidden></div>
+    <div class="clock" id="clock"></div>
+  </header>
+  <main id="main"></main>
+  <footer><span id="footLeft"></span><span id="footRight"></span></footer>
+</div>
+<div class="controls">
+  <button id="smaller" title="Smaller text">A−</button>
+  <button id="bigger" title="Larger text">A+</button>
+  <button id="theme">Light / Dark</button>
+  <button id="fs">Full screen</button>
+</div>
+<div class="conn" id="conn"></div>
+<script src="/js/rules.js"></script>
+<script src="/js/common.js"></script>
+<script src="/js/display.js"></script>
+</body>
+</html>
