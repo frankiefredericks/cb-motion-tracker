@@ -6,7 +6,7 @@
   const listeners = [];
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('cbm') : null;
 
-  const blank = () => ({ board: '', title: 'Board Meeting', date: new Date().toISOString().slice(0, 10), agenda: '', banner: '', motions: [], events: [], nextId: 1, savedAt: Date.now() });
+  const blank = () => ({ boardId: '', board: '', title: 'Board Meeting', date: new Date().toISOString().slice(0, 10), agenda: '', banner: '', motions: [], events: [], nextId: 1, savedAt: Date.now() });
   let state = load();
 
   function load() { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch { return blank(); } }
@@ -141,9 +141,24 @@
   }
 
   function setMeeting(fields) { change('meeting details', () => Object.assign(state, fields)); }
-  function newMeeting(fields) { change('new meeting', () => { const keepBoard = state.board; state = Object.assign(blank(), { board: keepBoard }, fields); }); }
+  function newMeeting(fields) { change('new meeting', () => { state = Object.assign(blank(), { board: state.board, boardId: state.boardId }, fields); }); }
+
+  // Roster for the drop-downs: this laptop's edits, else the published list, else typical committees.
+  const ROSTER_KEY = (id) => 'cbm.roster.' + (id || 'none');
+  function roster(id = state.boardId) {
+    let local = null; try { local = JSON.parse(localStorage.getItem(ROSTER_KEY(id))); } catch {}
+    const pub = (window.BOARDS && BOARDS.ROSTERS[id]) || null;
+    const src = local || pub;
+    return {
+      members: (src && src.members) || [], committees: (src && src.committees && src.committees.length ? src.committees : BOARDS.TYPICAL_COMMITTEES),
+      origin: local ? 'local' : (pub ? 'published' : 'none'), source: pub && pub.source, as_of: pub && pub.as_of, typicalCommittees: !(src && src.committees && src.committees.length),
+    };
+  }
+  function saveRoster(id, members, committees) { localStorage.setItem(ROSTER_KEY(id), JSON.stringify({ members, committees })); emit(); }
+  function resetRoster(id) { localStorage.removeItem(ROSTER_KEY(id)); emit(); }
 
   window.STORE = {
+    roster, saveRoster, resetRoster,
     get: () => state, subscribe: (fn) => { listeners.push(fn); fn(state); }, undo, undoLabel: () => (undoStack().slice(-1)[0] || {}).label,
     addMotion, act, setMeeting, newMeeting, byId, pending, content, name, RuleError,
   };

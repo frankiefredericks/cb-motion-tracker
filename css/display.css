@@ -1,8 +1,10 @@
 [hidden] { display: none !important; }
 /* Big-screen display. Sized with vw/vh so it scales to any projector or TV. */
-:root { --bg: #0b1626; --panel: #13233b; --line: #24395a; --ink: #f4f6fa; --muted: #9fb0c8; --gold: #f2b134;
-  --ok: #2fbf71; --bad: #f0524a; --vote: #f59e0b; --debate: #60a5fa; --wait: #c084fc; }
-body.light { --bg: #f4f5f7; --panel: #fff; --line: #d5dbe4; --ink: #0f1b2d; --muted: #55627a; --gold: #b7791f; }
+:root { /* NYC brand: black, white and blue (designsystem.nyc.gov) */
+  --bg: #000; --panel: #0b0f3a; --line: #26306e; --ink: #fff; --muted: #b9c6e4; --gold: #b5dbff; --accent-ink: #000;
+  --ok: #3ecf8e; --bad: #ff6b6b; --vote: #ffc24b; --debate: #8cc8ff; --wait: #d7b4ff; }
+body.light { --bg: #fff; --panel: #f2f6fc; --line: #cdd6e6; --ink: #000; --muted: #4a5570; --gold: #0a5796; --accent-ink: #fff;
+  --ok: #157347; --bad: #b42318; --vote: #8a5a00; --debate: #0a5796; --wait: #6b21a8; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
 .screen { height: 100vh; display: grid; grid-template-rows: auto 1fr auto; padding: 2vh 2.4vw; gap: 2vh; }
@@ -39,7 +41,7 @@ aside { display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
 .panel { background: var(--panel); border: 2px solid var(--line); border-radius: 1.2vw; padding: 2vh 1.4vw; min-height: 0; overflow: hidden; }
 .panel h3 { margin: 0 0 1.2vh; font-size: 1.05vw; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
 .stack .s { padding: 1vh .8vw; border-left: .35vw solid var(--line); margin-bottom: 1vh; font-size: 1.2vw; }
-.stack .s.top { border-left-color: var(--gold); background: rgba(242, 177, 52, .08); }
+.stack .s.top { border-left-color: var(--gold); background: rgba(181, 219, 255, .12); }
 .stack .s small { display: block; color: var(--muted); font-size: .95vw; margin-top: .3vh; }
 .recent { flex: 1; }
 .recent .r { font-size: 1.05vw; padding: .9vh 0; border-bottom: 1px solid var(--line); display: flex; gap: .8vw; align-items: baseline; }
@@ -47,7 +49,7 @@ aside { display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
 .recent .r .tag.ok { color: var(--ok); } .recent .r .tag.bad { color: var(--bad); } .recent .r .tag.muted { color: var(--muted); }
 .recent .r .t { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 footer { display: flex; justify-content: space-between; font-size: 1vw; color: var(--muted); }
-.banner { background: var(--gold); color: #1a1200; font-weight: 800; font-size: 1.8vw; text-align: center; padding: 1.2vh; border-radius: .8vw; }
+.banner { background: var(--gold); color: var(--accent-ink); font-weight: 800; font-size: 1.8vw; text-align: center; padding: 1.2vh; border-radius: .8vw; }
 .idle { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; height: 100%; gap: 2vh; }
 .idle .big { font-size: 3.6vw; font-weight: 800; } .idle .sub { font-size: 1.6vw; color: var(--muted); }
 .controls { position: fixed; right: 1vw; bottom: 1vh; opacity: 0; transition: opacity .3s; display: flex; gap: .5vw; }
@@ -69,3 +71,11 @@ body:hover .controls { opacity: 1; }
   .recent .r .t { -webkit-line-clamp: 3; }
 }
 .result .what.clamp { font-size: 1.3vw; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Decision pop-up: steady (no animation), sits over the bottom of the screen, disappears after a few seconds. */
+.popup { position: fixed; left: 50%; bottom: 4vh; transform: translateX(-50%); display: flex; align-items: baseline; gap: 1.4vw;
+  background: var(--panel); border: .35vw solid currentColor; border-radius: 1vw; padding: 1.6vh 2.4vw; box-shadow: 0 1vh 4vh rgba(0,0,0,.45); z-index: 5; max-width: 80vw; }
+.popup.ok { color: var(--ok); } .popup.bad { color: var(--bad); } .popup.muted { color: var(--muted); }
+.popup .pword { font-size: 3vw; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
+.popup .pwhat { font-size: 1.8vw; color: var(--ink); }
+@media (max-aspect-ratio: 1/1) { .popup .pword { font-size: 6vw; } .popup .pwhat { font-size: 3.6vw; } }

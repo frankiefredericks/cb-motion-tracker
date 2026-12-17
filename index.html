@@ -31,7 +31,9 @@
   <div>
     <div class="card">
       <div class="grid2">
-        <div><label>Agenda item on screen</label><div class="row" style="flex-wrap:nowrap"><input id="agenda" placeholder="e.g. Transportation Committee — 31st St bike lane"><button class="btn-sm" id="setAgenda">Show</button></div></div>
+        <div><label>Agenda item on screen</label>
+          <select id="agendaCommittee"><option value="">Committee / section (optional)…</option></select>
+          <div class="row" style="flex-wrap:nowrap;margin-top:.3rem"><input id="agenda" placeholder="Item, e.g. 31st St bike lane"><button class="btn-sm" id="setAgenda">Show</button></div></div>
         <div><label>Banner on screen</label><div class="row" style="flex-wrap:nowrap"><input id="banner" placeholder="e.g. Public Session"><button class="btn-sm" id="setBanner">Show</button><button class="btn-sm btn-ghost" id="clearBanner">Clear</button></div>
           <div class="row" style="margin-top:.3rem"><button class="btn-sm btn-ghost" data-banner="Public Session">Public Session</button><button class="btn-sm btn-ghost" data-banner="In Recess">In Recess</button><button class="btn-sm btn-ghost" data-banner="Please hold — clarifying the motion">Clarifying</button></div></div>
       </div>
@@ -64,8 +66,8 @@
         </div>
         <div id="textWrap"><label id="textLabel">Text of the motion</label><textarea name="text" id="mtext" rows="5"></textarea></div>
         <div class="grid2">
-          <div><label>Moved by</label><input name="maker"></div>
-          <div><label>Seconded by <span class="hint">(blank = awaiting second)</span></label><input name="seconder"></div>
+          <div><label>Moved by</label><input name="maker" list="memberList" placeholder="Choose or type a name"></div>
+          <div><label>Seconded by <span class="hint">(blank = awaiting second)</span></label><input name="seconder" list="memberList" placeholder="Choose or type a name"></div>
         </div>
         <div class="error" id="mferr"></div>
         <button>Put on the floor</button>
@@ -73,16 +75,26 @@
     </div>
     <div class="card"><h2>Meeting</h2>
       <form id="meetForm" class="grid2">
-        <div style="grid-column:1/-1"><label>Board name</label><input name="board" placeholder="Queens Community Board 1"></div>
+        <div style="grid-column:1/-1"><label>Community board</label><select name="boardId" id="boardSel"></select></div>
         <div><label>Meeting</label><input name="title"></div><div><label>Date</label><input name="date" type="date"></div>
         <div><button class="btn-sm">Save</button></div>
       </form>
     </div>
+    <div class="card"><details id="rosterBox"><summary>Members &amp; committees for the drop-downs</summary>
+      <p class="hint" id="rosterSource"></p>
+      <label>Board members — one per line</label><textarea id="rosterMembers" rows="6" placeholder="Jane Doe&#10;John Smith"></textarea>
+      <label>Committees — one per line</label><textarea id="rosterCommittees" rows="6"></textarea>
+      <div class="row" style="margin-top:.5rem"><button class="btn-sm" id="saveRoster">Save lists</button><button class="btn-sm btn-ghost" id="resetRoster">Reset to published list</button></div>
+      <p class="hint">Saved on this laptop only.</p></details></div>
     <div class="card"><h2>Activity log</h2><div class="log" id="log"></div></div>
   </div>
 </div>
 <div id="printArea"></div>
+<datalist id="memberList"></datalist>
+<footer class="disclaimer">Unofficial tool for community board meetings. Not affiliated with or endorsed by the City of New York.</footer>
 <script src="js/rules.js"></script>
+<script src="js/rosters.js"></script>
+<script src="js/boards.js"></script>
 <script src="js/store.js"></script>
 <script src="js/view.js"></script>
 <script src="js/app.js"></script>

@@ -112,7 +112,10 @@
         if (a.position === 'beginning') return a.insert.trim() + ' ' + text;
         if (a.position === 'after' && a.anchor) { const i = find(a.anchor); if (i < 0) return null; const j = i + a.anchor.length; return text.slice(0, j) + ' ' + a.insert.trim() + text.slice(j); }
         if (a.position === 'before' && a.anchor) { const i = find(a.anchor); if (i < 0) return null; return text.slice(0, i) + a.insert.trim() + ' ' + text.slice(i); }
-        return text.replace(/\s*$/, '') + ' ' + a.insert.trim();
+        { // add at the end, but before a closing period or semicolon
+          const t = text.replace(/\s*$/, ''), m = t.match(/[.;]$/);
+          return m ? t.slice(0, -1) + ' ' + a.insert.trim().replace(/[.;]$/, '') + m[0] : t + ' ' + a.insert.trim();
+        }
       }
       case 'strike': { const i = find(a.strike); if (i < 0) return null; return (text.slice(0, i) + text.slice(i + a.strike.length)).replace(/ {2,}/g, ' ').trim(); }
       case 'strike_insert': { const i = find(a.strike); if (i < 0) return null; return text.slice(0, i) + (a.insert || '') + text.slice(i + a.strike.length); }

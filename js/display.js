@@ -1,6 +1,6 @@
 // Projector window. Read-only; redraws whenever the control panel changes the meeting.
 (function () {
-  const RESULT_SECONDS = 20;
+  const RESULT_SECONDS = 10;
   let scale = +localStorage.getItem('cbm.scale') || 1, timer = null;
   if (localStorage.getItem('cbm.theme') === 'light') document.body.classList.add('light');
   $('#bigger').onclick = () => { scale = Math.min(scale + 0.1, 1.8); localStorage.setItem('cbm.scale', scale); render(); };
@@ -25,7 +25,8 @@
     // Show a big result card for a few seconds after a motion is decided.
     const e = S.events[0], last = e && STORE.byId(e.motion_id);
     const result = last && !RULES.isPending(last.status) && last.disposed_at && (Date.now() - new Date(last.disposed_at)) / 1000 < RESULT_SECONDS ? last : null;
-    clearTimeout(timer); if (result) timer = setTimeout(render, 1000);
+    // Redraw once when the pop-up should go away (not every second, which made it flash).
+    clearTimeout(timer); if (result) timer = setTimeout(render, RESULT_SECONDS * 1000 - (Date.now() - new Date(result.disposed_at)) + 50);
 
     let q = S.banner ? `<div class="banner">${esc(S.banner)}</div>` : '';
     q += '<section class="question">';
@@ -47,19 +48,18 @@
     } else {
       q += `<div class="idle"><div class="sub">${esc(S.agenda || '')}</div><div class="big">No motion on the floor</div></div>`;
     }
+    q += '</section>';
+    let popup = '';
     if (result) {
       const cls = statusClass(result.status);
-      q += `<div class="result ${cls === 'ok' || cls === 'bad' ? cls : 'muted'}">
-        <div class="what">${esc(STORE.name(result))}</div>
-        <div class="word">${esc(WORD[result.status] || statusLabel(result.status))}</div>
-        ${result.status === 'adopted_consent' ? '<div class="what">No objection</div>' : ''}
-        <div class="what clamp">${esc(result.type === 'amend' ? (result.instruction || result.proposed_text) : result.text)}</div></div>`;
+      popup = `<div class="popup ${cls === 'ok' || cls === 'bad' ? cls : 'muted'}" role="status">
+        <span class="pword">${esc(WORD[result.status] || statusLabel(result.status))}</span>
+        <span class="pwhat">${esc(STORE.name(result))}${result.status === 'adopted_consent' ? ' — no objection' : ''}</span></div>`;
     }
-    q += '</section>';
 
     const stack = p.length > 1 ? `<div class="panel stack"><h3>Where we are</h3>${p.slice().reverse().map(m => `<div class="s ${m === top ? 'top' : ''}" style="margin-left:${depthOf(m) * 0.9}vw">${m === top ? '▶ ' : ''}${esc(STORE.name(m))}<small>${esc(statusLabel(m.status))}${m === top ? ' — being discussed now' : ' — waiting'}</small></div>`).join('')}</div>` : '';
     const recent = `<div class="panel recent"><h3>Decided so far</h3>${disposed.length ? disposed.map(m => { const c = statusClass(m.status); return `<div class="r"><span class="tag ${c === 'ok' || c === 'bad' ? c : 'muted'}">${esc(WORD[m.status] || statusLabel(m.status))}</span><span class="t">${esc(STORE.name(m))}: ${esc(m.type === 'amend' ? (m.instruction || '') : m.text)}</span></div>`; }).join('') : '<div class="r"><span class="t" style="color:var(--muted)">Nothing yet</span></div>'}</div>`;
-    $('#main').innerHTML = `<div style="display:flex;flex-direction:column;gap:2vh;min-height:0">${q}</div><aside>${stack}${recent}</aside>`;
+    $('#main').innerHTML = `<div style="display:flex;flex-direction:column;gap:2vh;min-height:0">${q}</div><aside>${stack}${recent}</aside>${popup}`;
     fit();
   }
 

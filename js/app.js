@@ -16,13 +16,43 @@
   $('#hideHow').onclick = () => { localStorage.setItem('cbm.howto', '1'); $('#howto').hidden = true; };
 
   // ---------- on-screen text
-  $('#setAgenda').onclick = () => { STORE.setMeeting({ agenda: $('#agenda').value.trim() }); toast('Shown on screen'); };
+  $('#setAgenda').onclick = () => {
+    const agendaCommittee = $('#agendaCommittee').value, agendaItem = $('#agenda').value.trim();
+    const agenda = [agendaCommittee, agendaItem].filter(Boolean).join(' — ');
+    STORE.setMeeting({ agenda, agendaCommittee, agendaItem }); toast(agenda ? 'Shown on screen' : 'Agenda item cleared');
+  };
+  $('#agendaCommittee').addEventListener('change', () => $('#setAgenda').click());
   $('#agenda').addEventListener('keydown', e => e.key === 'Enter' && $('#setAgenda').click());
   $('#setBanner').onclick = () => STORE.setMeeting({ banner: $('#banner').value.trim() });
   $('#banner').addEventListener('keydown', e => e.key === 'Enter' && $('#setBanner').click());
   $('#clearBanner').onclick = () => { $('#banner').value = ''; STORE.setMeeting({ banner: '' }); };
   $$('[data-banner]').forEach(b => b.onclick = () => { $('#banner').value = b.dataset.banner; STORE.setMeeting({ banner: b.dataset.banner }); });
-  $('#meetForm').addEventListener('submit', e => { e.preventDefault(); STORE.setMeeting(Object.fromEntries(new FormData(e.target))); toast('Saved'); });
+  // Community board picker (all 59 boards, grouped by borough)
+  $('#boardSel').innerHTML = '<option value="">Choose your community board…</option>' + BOARDS.BOROUGHS.map(bo =>
+    `<optgroup label="${esc(bo)}">${BOARDS.list.filter(b => b.borough === bo).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</optgroup>`).join('');
+  const saveMeeting = () => { const b = Object.fromEntries(new FormData($('#meetForm'))); const bd = BOARDS.byId(b.boardId); STORE.setMeeting({ ...b, board: bd ? bd.name : '' }); };
+  $('#meetForm').addEventListener('submit', e => { e.preventDefault(); saveMeeting(); toast('Saved'); });
+  $('#boardSel').addEventListener('change', () => { saveMeeting(); toast('Board set'); });
+  // Roster editor for the drop-downs
+  $('#saveRoster').onclick = () => {
+    if (!S().boardId) return toast('Choose your community board first', 'error');
+    const lines = (id) => $(id).value.split('\n').map(x => x.trim()).filter(Boolean);
+    STORE.saveRoster(S().boardId, lines('#rosterMembers'), lines('#rosterCommittees')); toast('Lists saved');
+  };
+  $('#resetRoster').onclick = () => { if (confirm('Discard your edits and go back to the published list?')) STORE.resetRoster(S().boardId); };
+  function renderRoster() {
+    const r = STORE.roster();
+    $('#memberList').innerHTML = r.members.map(n => `<option value="${esc(n)}">`).join('');
+    const cur = $('#agendaCommittee').value;
+    $('#agendaCommittee').innerHTML = '<option value="">Committee / section (optional)…</option>' +
+      ['Public Session', 'Chair’s Report', 'District Manager’s Report', 'Old Business', 'New Business'].concat(r.committees.map(c => /committee/i.test(c) ? c : c + ' Committee')).map(c => `<option>${esc(c)}</option>`).join('');
+    $('#agendaCommittee').value = document.activeElement === $('#agendaCommittee') ? cur : (S().agendaCommittee || '');
+    if (!$('#rosterBox').contains(document.activeElement)) { $('#rosterMembers').value = r.members.join('\n'); $('#rosterCommittees').value = r.committees.join('\n'); }
+    $('#rosterSource').innerHTML = !S().boardId ? 'Choose your community board above first.'
+      : r.origin === 'local' ? 'Using the lists saved on this laptop.'
+      : r.origin === 'published' ? `Published list${r.as_of ? ' as of ' + esc(r.as_of) : ''}${r.source ? ` — <a href="${esc(r.source)}" target="_blank" rel="noopener">source</a>` : ''}. Check it’s current.`
+      : 'No published member list for this board yet. Paste the names from your board’s website' + (r.typicalCommittees ? '; committees shown are typical ones — edit to match.' : '.');
+  }
 
   // ---------- new motion form
   const f = $('#mf');
@@ -107,9 +137,10 @@
     const s = S();
     $('#hdr').textContent = [s.board, s.title].filter(Boolean).join(' — ');
     $('#undoBtn').title = STORE.undoLabel() ? 'Undo: ' + STORE.undoLabel() : 'Nothing to undo';
-    if (document.activeElement !== $('#agenda')) $('#agenda').value = s.agenda || '';
+    if (document.activeElement !== $('#agenda')) $('#agenda').value = s.agendaItem != null ? s.agendaItem : (s.agenda || '');
     if (document.activeElement !== $('#banner')) $('#banner').value = s.banner || '';
-    const mf = $('#meetForm'); if (!mf.contains(document.activeElement)) ['board', 'title', 'date'].forEach(k => mf[k].value = s[k] || '');
+    const mf = $('#meetForm'); if (!mf.contains(document.activeElement)) ['boardId', 'title', 'date'].forEach(k => mf[k].value = s[k] || '');
+    renderRoster();
     $('#log').innerHTML = s.events.map(e => `<div><span class="muted">${esc(fmtTime(e.ts))}</span> ${esc(e.message)}</div>`).join('') || '<div class="muted">Nothing yet.</div>';
     fillSelects();
     const ae = document.activeElement;

@@ -9,7 +9,8 @@ Built on Robert's Rules of Order. It doesn't count votes; the person running the
 ## How to run a meeting
 
 1. Connect the laptop to the projector, set to **extend** displays, not mirror.
-2. Open the site and enter the board name and meeting under **Meeting**.
+2. Open the site and choose your board from the **Community board** drop-down under **Meeting**. All 59 NYC boards are listed.
+   - Under **Members & committees for the drop-downs**, paste your members and committees once. **Moved by**, **Seconded by** and the agenda item then become drop-downs. The lists are saved on that laptop.
 3. Click **Open projector screen**. Drag that window onto the projector and click **Full screen** in its bottom-right corner, or press F11.
 4. Keep the control panel on the laptop:
    - **New motion** puts a motion on the floor. For an amendment, enter the words to strike or insert, and the screen shows the motion as it would read.
@@ -26,6 +27,7 @@ To share the screen on Zoom, share the projector window.
 - **Use one laptop, one browser.** The projector window must be opened from the same browser on the same computer as the control panel.
 - **Any board can use it.** Each laptop keeps its own meeting, and no accounts are needed.
 - **Not the official minutes.** The printed record is a running log only.
+- **Unofficial.** Colors follow the City's black, white and blue palette, but this tool is not affiliated with the City of New York and does not use City logos.
 
 ## Turn on GitHub Pages (one time)
 
@@ -44,6 +46,8 @@ The `full-server` branch has a version with logins, a live view on audience phon
 ```
 index.html     Control panel (laptop)
 display.html   Projector screen
+js/boards.js   The 59 NYC community boards and typical committees
+js/rosters.js  Published member/committee lists per board (add yours here)
 js/rules.js    Motion types and order of precedence (Robert's Rules), amendment wording and change highlighting
 js/store.js    Meeting state: saved in the browser, synced between the two windows, undo
 js/app.js      Control panel logic
