@@ -79,3 +79,6 @@ body:hover .controls { opacity: 1; }
 .popup .pword { font-size: 3vw; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
 .popup .pwhat { font-size: 1.8vw; color: var(--ink); }
 @media (max-aspect-ratio: 1/1) { .popup .pword { font-size: 6vw; } .popup .pwhat { font-size: 3.6vw; } }
+
+.nolink { position: fixed; left: 1vw; bottom: 1vw; max-width: 46vw; background: #3a0b0b; color: #ffd7d7; border: 1px solid #a33; border-radius: 6px; padding: .8vw 1vw; font-size: 1vw; line-height: 1.35; z-index: 5; }
+.nolink[hidden] { display: none; }

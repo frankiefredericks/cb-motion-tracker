@@ -15,6 +15,7 @@
   function persist() {
     state.savedAt = Date.now();
     localStorage.setItem(KEY, JSON.stringify(state));
+    localStorage.setItem('cbm.rev', String(state.savedAt));
     if (channel) channel.postMessage('changed');
     emit();
   }
@@ -22,6 +23,19 @@
   const reload = () => { state = load(); emit(); };
   window.addEventListener('storage', (e) => { if (e.key === KEY) reload(); });
   if (channel) channel.onmessage = reload;
+  // Safety net if a browser misses the change events: re-check every second.
+  setInterval(() => { const rev = localStorage.getItem('cbm.rev'); if (rev && rev !== String(state.savedAt)) reload(); }, 1000);
+
+  // Heartbeats so each window can tell whether the other one is really connected.
+  // (Hidden windows are throttled by the browser, so allow a generous gap.)
+  const HEARTBEAT_MS = 2000, STALE_MS = 75000;
+  function heartbeat(myKey) {
+    const beat = () => { try { localStorage.setItem(myKey, String(Date.now())); } catch {} };
+    beat(); setInterval(beat, HEARTBEAT_MS);
+    document.addEventListener('visibilitychange', beat);
+    window.addEventListener('pagehide', () => localStorage.removeItem(myKey));
+  }
+  const isAlive = (otherKey) => Date.now() - (+localStorage.getItem(otherKey) || 0) < STALE_MS;
 
   // Every change goes through here so it can be undone.
   function change(label, fn) {
@@ -158,7 +172,7 @@
   function resetRoster(id) { localStorage.removeItem(ROSTER_KEY(id)); emit(); }
 
   window.STORE = {
-    roster, saveRoster, resetRoster,
+    roster, saveRoster, resetRoster, heartbeat, isAlive,
     get: () => state, subscribe: (fn) => { listeners.push(fn); fn(state); }, undo, undoLabel: () => (undoStack().slice(-1)[0] || {}).label,
     addMotion, act, setMeeting, newMeeting, byId, pending, content, name, RuleError,
   };

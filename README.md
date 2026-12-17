@@ -30,6 +30,14 @@ To share the screen on Zoom, share the projector window.
 - **Not the official minutes.** The printed record is a running log only.
 - **Unofficial.** Colors follow the City's black, white and blue palette, but this tool is not affiliated with the City of New York and does not use City logos.
 
+## If the screen doesn't show the motion
+
+The projector screen reads the meeting from the browser it runs in. It does not receive anything over the internet.
+- Open the control panel and the screen **on the same laptop, in the same browser** (not a private window). Use the **Open projector screen** button, then drag that window to the projector.
+- Opening the site separately on the room's computer, a phone, or a different browser shows an empty screen with a red "Not connected" note.
+- The top bar of the control panel shows **● Screen connected** when it is working.
+- If you opened the files from your computer rather than the website, use Chrome or Edge. Firefox and Safari keep each local file separate.
+
 ## Turn on GitHub Pages (one time)
 
 1. Repo **Settings → General → Danger Zone → Change visibility → Public**.

@@ -10,6 +10,10 @@
   const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
   tick(); setInterval(tick, 1000);
   STORE.subscribe(render);
+  // Warn on screen if no control panel is running in this browser.
+  STORE.heartbeat('cbm.ping.screen');
+  const linkState = () => { $('#nolink').hidden = STORE.isAlive('cbm.ping.panel'); };
+  linkState(); setInterval(linkState, 2000);
   window.addEventListener('resize', fit);
 
   const WORD = { adopted: 'Adopted', adopted_consent: 'Adopted', failed: 'Failed', withdrawn: 'Withdrawn', no_second: 'No Second', out_of_order: 'Out of Order', tabled: 'Tabled', postponed: 'Postponed', referred: 'Referred', killed: 'Postponed Indefinitely' };

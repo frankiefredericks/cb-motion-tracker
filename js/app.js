@@ -12,6 +12,10 @@
     if (S().motions.length && !confirm('Start a new meeting? This clears the current motions from this browser.\n\nTip: Cancel and use “Print record” first to keep a copy (you can print to PDF).')) return;
     STORE.newMeeting({ title: 'Board Meeting', date: new Date().toISOString().slice(0, 10) }); toast('New meeting started');
   };
+  // Is the projector window open in this same browser?
+  STORE.heartbeat('cbm.ping.panel');
+  const screenState = () => { const on = STORE.isAlive('cbm.ping.screen'); const el = $('#screenState'); el.textContent = on ? '● Screen connected' : '○ Screen not open'; el.className = 'screen-state ' + (on ? 'on' : 'off'); };
+  screenState(); setInterval(screenState, 2000);
   if (!localStorage.getItem('cbm.howto')) $('#howto').hidden = false;
   $('#hideHow').onclick = () => { localStorage.setItem('cbm.howto', '1'); $('#howto').hidden = true; };
 

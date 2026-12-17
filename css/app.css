@@ -88,3 +88,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
 .topbar .brand { color: #b5dbff; }
 .disclaimer { text-align: center; font-size: .78rem; color: var(--muted); padding: 1rem; }
+
+.screen-state { font-size: .85rem; font-weight: 600; }
+.screen-state.on { color: #7ee2a8; }
+.screen-state.off { color: #ffb3b3; }
