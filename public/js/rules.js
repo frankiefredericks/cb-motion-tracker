@@ -73,8 +73,8 @@
   };
 
   const VOTE_BASIS = {
-    cast: 'Votes cast (RONR default — abstentions not counted)',
-    present: 'Members present and not recused',
+    cast: 'Votes cast (Robert\'s Rules default — abstentions not counted)',
+    present: 'Members present and entitled to vote (NYC Charter §2801(b) — abstentions count against)',
     appointed: 'Total appointed members',
   };
 
@@ -87,8 +87,11 @@
     let basis = board.vote_basis || 'cast';
     let denom;
     if (threshold === 'majority_entire') { basis = 'appointed'; threshold = 'majority'; }
+    // NYC Charter §2801(b): board decisions are by majority of members present and entitled to vote.
+    // Boards that read this as overriding RONR's two-thirds rules can turn on charter_majority.
+    if (board.charter_majority && threshold === 'two_thirds') threshold = 'majority';
     if (basis === 'cast') denom = yes + no;
-    else if (basis === 'present') denom = Math.max((presentCount || (yes + no + abstain + recuse)) - recuse, yes + no + abstain);
+    else if (basis === 'present') denom = Math.max((presentCount || (yes + no + abstain + recuse)) - recuse, yes + no + abstain); // recused members are not "entitled to vote" 
     else denom = total;
     let adopted, needed;
     if (threshold === 'unanimous') { adopted = no === 0 && yes > 0; needed = denom; }

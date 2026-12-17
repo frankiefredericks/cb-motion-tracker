@@ -20,6 +20,8 @@
         <div><label>Title</label><input name="title" required value="Full Board Meeting"></div>
         <div><label>Date</label><input name="meeting_date" type="date"></div>
         <div style="grid-column:1/-1"><label>Location</label><input name="location" placeholder="Address or “Hybrid — Zoom”"></div>
+        <div><label>Zoom join link <span class="hint">(optional, shown to the public)</span></label><input name="zoom_join_url" placeholder="https://us02web.zoom.us/j/81234567890"></div>
+        <div><label>Zoom meeting ID <span class="hint">(filled from the link if blank)</span></label><input name="zoom_meeting_id" placeholder="812 3456 7890"></div>
         <div><button>Create meeting</button></div>
       </form>
     </div>
@@ -29,9 +31,9 @@
   <section data-panel="members" hidden>
     <div class="card"><h2>Board member roster</h2>
       <p class="muted">Used for attendance, quorum and roll-call votes. New York&#39;s Public Officers Law requires a record of how each member votes, so a roster is strongly recommended.</p>
-      <form id="addMembers"><label>Add members — one per line. Optional title after a bar: <code>Jane Doe | Chair</code></label><textarea name="names" rows="5"></textarea><button style="margin-top:.5rem">Add</button></form>
+      <form id="addMembers"><label>Add members — one per line. Optional title and email after bars: <code>Jane Doe | Chair | jane@example.org</code></label><div class="hint">Email (or the exact name they use on Zoom) lets Zoom attendance match them automatically.</div><textarea name="names" rows="5"></textarea><button style="margin-top:.5rem">Add</button></form>
     </div>
-    <div class="card"><table><thead><tr><th>Name</th><th>Title</th><th>Active</th><th></th></tr></thead><tbody id="memberRows"></tbody></table></div>
+    <div class="card"><table><thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Active</th><th></th></tr></thead><tbody id="memberRows"></tbody></table></div>
   </section>
 
   <section data-panel="team" hidden>
@@ -61,6 +63,13 @@
         </div>
         <label>How are votes counted?</label><select name="vote_basis" id="voteBasis"></select>
         <div class="hint">Check your bylaws. Robert&#39;s Rules counts only votes cast, so abstentions do not affect the result. Some boards instead require a majority of members present (abstentions effectively count against).</div>
+        <label style="display:flex;gap:.5rem;font-weight:600"><input type="checkbox" name="charter_majority" style="width:auto"> Use a simple majority for all motions (Charter §2801(b)), instead of two-thirds for motions such as Previous Question</label>
+        <label style="display:flex;gap:.5rem;font-weight:600"><input type="checkbox" name="remote_counts_quorum" style="width:auto"> Members attending remotely count toward quorum</label>
+        <div class="hint">Leave this off unless your board has adopted an “extraordinary circumstances” resolution that allows it. Under NY Public Officers Law §103-a, a quorum must normally be physically present where the public can attend; remote members may still participate and vote.</div>
+        <h2 style="margin-top:1.6rem">Zoom attendance</h2>
+        <p class="muted">Board members who join the Zoom meeting are marked present (remote) automatically, and removed when they leave. <a href="/docs/ZOOM.md" target="_blank">Setup guide ↗</a></p>
+        <label>Webhook URL — paste into your Zoom app&#39;s Event Subscription</label><input id="zoomUrl" readonly>
+        <label>Zoom “Secret Token” <span id="zoomState" class="hint"></span></label><input name="zoom_secret" type="password" autocomplete="off" placeholder="Leave blank to keep the current token; enter - to remove">
         <button style="margin-top:1rem">Save settings</button>
       </form>
     </div>

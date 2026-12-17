@@ -75,3 +75,8 @@ ins { background: #d9f2e4; color: #0d5a35; text-decoration: underline; text-deco
 details summary { cursor: pointer; font-weight: 600; }
 .topbar .btn-ghost, .topbar button.btn-ghost { color: var(--navy); }
 @media print { .topbar, #printBtn, #dispLink { display: none; } body { background: #fff; } .card { border: 0; } }
+.attendance .att { display: flex; align-items: center; gap: .35rem; break-inside: avoid; margin: .15rem 0; }
+.attendance .att label { margin: 0; font-weight: 400; display: flex; gap: .35rem; align-items: center; flex: 1; }
+.mode { font-size: .68rem; padding: .05rem .4rem; border-radius: 999px; border: 1px solid #c8ced8; background: #fff; color: #555; font-weight: 700; }
+.mode.remote { background: #e7f0ff; color: #1d4ed8; border-color: #9db8f0; }
+.attendance { columns: 1; } @media (min-width: 1400px) { .attendance { columns: 2; } }

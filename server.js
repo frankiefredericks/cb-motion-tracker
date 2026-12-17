@@ -6,11 +6,17 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const R = require('./public/js/rules.js');
+const mailer = require('./lib/mailer.js');
+const zoom = require('./lib/zoom.js');
 
 const PORT = +process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PLATFORM_ADMINS = (process.env.PLATFORM_ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
-const SECURE_COOKIES = process.env.NODE_ENV === 'production';
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const SECURE_COOKIES = PRODUCTION;
+// Public base URL used in emailed links. Required in production so a forged Host header can't poison reset links.
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+if (PRODUCTION && !PUBLIC_URL) console.warn('WARNING: PUBLIC_URL is not set; password-reset emails are disabled until it is.');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ---------------------------------------------------------------- database
@@ -44,7 +50,18 @@ CREATE TABLE IF NOT EXISTS motions (
 CREATE TABLE IF NOT EXISTS votes (motion_id INTEGER NOT NULL REFERENCES motions(id) ON DELETE CASCADE, member_id INTEGER NOT NULL, vote TEXT NOT NULL, PRIMARY KEY (motion_id, member_id));
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, motion_id INTEGER, ts TEXT DEFAULT CURRENT_TIMESTAMP, user_name TEXT, message TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY, meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, label TEXT, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS zoom_participants (
+  meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, participant_key TEXT NOT NULL,
+  name TEXT, email TEXT, member_id INTEGER, in_meeting INTEGER NOT NULL DEFAULT 1, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (meeting_id, participant_key));
 `);
+// Additive migrations for databases created by earlier versions.
+for (const [table, col, def] of [
+  ['boards', 'remote_counts_quorum', 'INTEGER NOT NULL DEFAULT 0'], ['boards', 'charter_majority', 'INTEGER NOT NULL DEFAULT 0'], ['boards', 'zoom_secret', 'TEXT'],
+  ['members', 'email', 'TEXT'], ['attendance', 'mode', "TEXT NOT NULL DEFAULT 'in_person'"], ['attendance', 'source', "TEXT NOT NULL DEFAULT 'manual'"],
+  ['meetings', 'zoom_meeting_id', 'TEXT'], ['meetings', 'zoom_join_url', 'TEXT'],
+]) { if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); }
 const q = (sql) => db.prepare(sql);
 const one = (sql, ...a) => q(sql).get(...a);
 const all = (sql, ...a) => q(sql).all(...a);
@@ -72,20 +89,22 @@ function send(res, status, body, headers = {}) {
 }
 const securityHeaders = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+  ...(PRODUCTION ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'",
 };
 async function readBody(req) {
   let size = 0; const chunks = [];
   for await (const c of req) { size += c.length; if (size > 1e6) throw new HttpError(413, 'Body too large'); chunks.push(c); }
+  req.rawBody = Buffer.concat(chunks).toString('utf8');
   if (!chunks.length) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { bad('Invalid JSON'); }
+  try { return JSON.parse(req.rawBody); } catch { bad('Invalid JSON'); }
 }
 
 // login rate-limit (per IP, in memory)
 const attempts = new Map();
-function rateLimit(ip) {
+function rateLimit(ip, max = 10) {
   const now = Date.now(); const a = (attempts.get(ip) || []).filter(t => now - t < 15 * 60e3);
-  if (a.length >= 10) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
+  if (a.length >= max) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.');
   a.push(now); attempts.set(ip, a);
 }
 
@@ -113,18 +132,22 @@ function broadcast(meetingId) {
 setInterval(() => { for (const set of streams.values()) for (const r of set) r.write(': ping\n\n'); }, 25e3).unref();
 
 // ---------------------------------------------------------------- domain
-function boardPublic(b) { return b && { id: b.id, slug: b.slug, name: b.name, borough: b.borough, district: b.district, total_members: b.total_members, quorum: b.quorum || Math.floor(b.total_members / 2) + 1, vote_basis: b.vote_basis, verified: !!b.verified }; }
+function boardPublic(b) { return b && { id: b.id, slug: b.slug, name: b.name, borough: b.borough, district: b.district, total_members: b.total_members, quorum: b.quorum || Math.floor(b.total_members / 2) + 1, vote_basis: b.vote_basis, remote_counts_quorum: !!b.remote_counts_quorum, charter_majority: !!b.charter_majority, verified: !!b.verified }; }
 
 function meetingState(meetingId) {
   const m = one('SELECT * FROM meetings WHERE id = ?', meetingId); if (!m) return null;
   const board = boardPublic(one('SELECT * FROM boards WHERE id = ?', m.board_id));
   const motions = all('SELECT * FROM motions WHERE meeting_id = ? ORDER BY seq', meetingId);
   const votes = all('SELECT v.* FROM votes v JOIN motions mo ON mo.id = v.motion_id WHERE mo.meeting_id = ?', meetingId);
-  const members = all('SELECT m.id, m.name, m.title, COALESCE(a.present, 0) present FROM members m LEFT JOIN attendance a ON a.member_id = m.id AND a.meeting_id = ? WHERE m.board_id = ? AND m.active = 1 ORDER BY m.name', meetingId, m.board_id);
+  const members = all("SELECT m.id, m.name, m.title, COALESCE(a.present, 0) present, COALESCE(a.mode, 'in_person') mode, COALESCE(a.source, 'manual') source FROM members m LEFT JOIN attendance a ON a.member_id = m.id AND a.meeting_id = ? WHERE m.board_id = ? AND m.active = 1 ORDER BY m.name", meetingId, m.board_id);
   const events = all('SELECT id, motion_id, ts, message FROM events WHERE meeting_id = ? ORDER BY id DESC LIMIT 40', meetingId);
   const present = members.filter(x => x.present).length;
+  const remote = members.filter(x => x.present && x.mode === 'remote').length;
+  const quorum_count = board.remote_counts_quorum ? present : present - remote;
+  const zp = all('SELECT member_id FROM zoom_participants WHERE meeting_id = ? AND in_meeting = 1', meetingId);
+  const zoom_live = { total: zp.length, members: zp.filter(z => z.member_id).length };
   for (const mo of motions) mo.votes = votes.filter(v => v.motion_id === mo.id).map(v => ({ member_id: v.member_id, vote: v.vote }));
-  return { board, meeting: m, motions, members, present, quorum_met: present >= board.quorum, events, server_time: new Date().toISOString() };
+  return { board, meeting: m, motions, members, present, remote, in_person: present - remote, quorum_count, quorum_met: quorum_count >= board.quorum, zoom_live, events, server_time: new Date().toISOString() };
 }
 
 function logEvent(meetingId, motionId, user, message) { run('INSERT INTO events (meeting_id, motion_id, user_name, message) VALUES (?,?,?,?)', meetingId, motionId, user ? user.name : null, message); }
@@ -315,6 +338,26 @@ const route = (method, pattern, handler, opts = {}) => {
   routes.push({ method, re, keys, handler, opts });
 };
 
+// --- shared helpers for routes
+function baseUrl(req) {
+  if (PUBLIC_URL) return PUBLIC_URL;
+  return `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host || 'localhost'}`;
+}
+function zoomFields(b) {
+  const url = str(b.zoom_join_url, 500);
+  if (url && !/^https:\/\/([a-z0-9-]+\.)*zoom(gov)?\.us\//i.test(url)) bad('Zoom link must be an https://…zoom.us/ address.');
+  let id = zoom.meetingIdDigits(b.zoom_meeting_id);
+  if (!id && url) id = zoom.meetingIdDigits((url.match(/\/j\/(\d+)/) || [])[1]);
+  if (id && (id.length < 9 || id.length > 12)) bad('Zoom meeting ID should be 9–12 digits.');
+  return { id: id || null, url: url || null };
+}
+// mode: 'in_person' | 'remote' | null (keep existing)
+function setAttendance(meetingId, memberId, present, mode, source) {
+  run(`INSERT INTO attendance (meeting_id, member_id, present, mode, source) VALUES (?,?,?,?,?)
+    ON CONFLICT(meeting_id, member_id) DO UPDATE SET present = excluded.present, source = excluded.source${mode ? ', mode = excluded.mode' : ''}`,
+    meetingId, memberId, present ? 1 : 0, mode || 'in_person', source);
+}
+
 // --- auth
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 route('POST', '/api/auth/signup', async (req, res, p, b) => {
@@ -328,7 +371,7 @@ route('POST', '/api/auth/signup', async (req, res, p, b) => {
   if (one('SELECT 1 FROM users WHERE email = ?', email)) bad('An account with that email already exists.');
   const total = Math.min(Math.max(+b.totalMembers || 50, 1), 100);
   const uid = tx(() => {
-    const bid = Number(run('INSERT INTO boards (slug, name, borough, district, total_members) VALUES (?,?,?,?,?)', slug, boardName, str(b.borough, 40), str(b.district, 20), total).lastInsertRowid);
+    const bid = Number(run("INSERT INTO boards (slug, name, borough, district, total_members, vote_basis) VALUES (?,?,?,?,?, 'present')", slug, boardName, str(b.borough, 40), str(b.district, 20), total).lastInsertRowid);
     return Number(run("INSERT INTO users (board_id, email, name, pw_hash, role) VALUES (?,?,?,?, 'admin')", bid, email, name, hashPw(pw)).lastInsertRowid);
   });
   startSession(res, uid); send(res, 200, { ok: true });
@@ -352,13 +395,54 @@ route('POST', '/api/auth/password', async (req, res, p, b, user) => {
 }, { auth: true });
 
 // --- public
+const RESET_TTL = 60 * 60e3; // emailed links: 1 hour
+function createResetToken(userId, ttl) {
+  const tok = crypto.randomBytes(32).toString('base64url');
+  run('DELETE FROM password_resets WHERE expires_at < ? OR used = 1', Date.now());
+  run('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)', sha(tok), userId, Date.now() + ttl);
+  return tok;
+}
+route('POST', '/api/auth/forgot', async (req, res, p, b) => {
+  rateLimit('forgot:' + req.socket.remoteAddress, 5);
+  const email = str(b.email, 200).toLowerCase();
+  const generic = { ok: true, message: 'If that email has an account, a reset link is on its way. Check your inbox (and spam folder).' };
+  const u = email && one('SELECT u.*, b.name board_name FROM users u JOIN boards b ON b.id = u.board_id WHERE u.email = ?', email);
+  if (!u) return send(res, 200, generic); // don't reveal whether an account exists
+  if (PRODUCTION && !PUBLIC_URL) { console.error('Password reset requested but PUBLIC_URL is not set'); return send(res, 200, generic); }
+  try { rateLimit('forgot-user:' + u.id, 3); } catch { return send(res, 200, generic); } // same answer either way
+  const tok = createResetToken(u.id, RESET_TTL);
+  const link = `${baseUrl(req)}/reset?token=${tok}`;
+  try {
+    await mailer.sendMail({ to: u.email, subject: 'Reset your Motion Tracker password',
+      text: `Hello ${u.name},\n\nSomeone (hopefully you) asked to reset the password for your ${u.board_name} account on the Community Board Motion Tracker.\n\nReset it here (link works once and expires in 1 hour):\n${link}\n\nIf you didn't ask for this, ignore this email; your password won't change.\n` });
+  } catch (e) { console.error('Password reset email failed:', e.message); }
+  send(res, 200, generic);
+});
+route('GET', '/api/auth/reset/:token', async (req, res, p) => {
+  const r = one('SELECT r.*, u.email FROM password_resets r JOIN users u ON u.id = r.user_id WHERE token_hash = ?', sha(p.token));
+  if (!r || r.used || r.expires_at < Date.now()) throw new HttpError(400, 'This reset link is invalid or has expired. Request a new one.');
+  send(res, 200, { email: r.email });
+});
+route('POST', '/api/auth/reset', async (req, res, p, b) => {
+  rateLimit('reset:' + req.socket.remoteAddress);
+  const r = one('SELECT * FROM password_resets WHERE token_hash = ?', sha(String(b.token || '')));
+  if (!r || r.used || r.expires_at < Date.now()) bad('This reset link is invalid or has expired. Request a new one.');
+  if (String(b.password || '').length < 10) bad('Password must be at least 10 characters.');
+  tx(() => {
+    run('UPDATE password_resets SET used = 1 WHERE user_id = ?', r.user_id);
+    run('UPDATE users SET pw_hash = ? WHERE id = ?', hashPw(String(b.password)), r.user_id);
+    run('DELETE FROM sessions WHERE user_id = ?', r.user_id); // sign out everywhere
+  });
+  startSession(res, r.user_id); send(res, 200, { ok: true });
+});
+
 route('GET', '/api/public/boards', async (req, res, p, b, u, url) => {
   const s = '%' + str(url.searchParams.get('q'), 80) + '%';
   send(res, 200, all("SELECT b.slug, b.name, b.borough, b.district, b.verified, EXISTS(SELECT 1 FROM meetings m WHERE m.board_id = b.id AND m.status = 'live') live FROM boards b WHERE b.name LIKE ? OR b.slug LIKE ? ORDER BY b.verified DESC, b.name LIMIT 100", s, s));
 });
 route('GET', '/api/public/boards/:slug', async (req, res, p) => {
   const bd = one('SELECT * FROM boards WHERE slug = ?', p.slug); if (!bd) throw new HttpError(404, 'Board not found');
-  send(res, 200, { board: boardPublic(bd), meetings: all('SELECT id, title, meeting_date, location, status FROM meetings WHERE board_id = ? ORDER BY COALESCE(meeting_date, created_at) DESC, id DESC LIMIT 200', bd.id) });
+  send(res, 200, { board: boardPublic(bd), meetings: all('SELECT id, title, meeting_date, location, status, zoom_join_url FROM meetings WHERE board_id = ? ORDER BY COALESCE(meeting_date, created_at) DESC, id DESC LIMIT 200', bd.id) });
 });
 route('GET', '/api/public/boards/:slug/live', async (req, res, p) => {
   const bd = one('SELECT id FROM boards WHERE slug = ?', p.slug); if (!bd) throw new HttpError(404, 'Board not found');
@@ -377,13 +461,19 @@ route('GET', '/api/public/meetings/:id/stream', async (req, res, p) => {
 
 // --- admin: board, team, members
 const requireAdmin = (u) => { if (u.role !== 'admin') throw new HttpError(403, 'Board admin role required.'); };
-route('GET', '/api/admin/board', async (req, res, p, b, u) => send(res, 200, { board: boardPublic(one('SELECT * FROM boards WHERE id = ?', u.board_id)), quorum_custom: one('SELECT quorum FROM boards WHERE id = ?', u.board_id).quorum }), { auth: true });
+route('GET', '/api/admin/board', async (req, res, p, b, u) => {
+  const bd = one('SELECT * FROM boards WHERE id = ?', u.board_id);
+  send(res, 200, { board: boardPublic(bd), quorum_custom: bd.quorum, zoom_configured: !!bd.zoom_secret,
+    zoom_webhook_url: `${baseUrl(req)}/api/zoom/webhook/${bd.slug}`, mail_configured: mailer.isConfigured() });
+}, { auth: true });
 route('PUT', '/api/admin/board', async (req, res, p, b, u) => {
   requireAdmin(u);
   const total = Math.min(Math.max(+b.total_members || 50, 1), 100);
   const quorum = b.quorum ? Math.min(Math.max(+b.quorum, 1), total) : null;
-  run('UPDATE boards SET name = ?, borough = ?, district = ?, total_members = ?, quorum = ?, vote_basis = ? WHERE id = ?',
-    str(b.name, 120) || u.board_name, str(b.borough, 40), str(b.district, 20), total, quorum, R.VOTE_BASIS[b.vote_basis] ? b.vote_basis : 'cast', u.board_id);
+  run('UPDATE boards SET name = ?, borough = ?, district = ?, total_members = ?, quorum = ?, vote_basis = ?, remote_counts_quorum = ?, charter_majority = ? WHERE id = ?',
+    str(b.name, 120) || u.board_name, str(b.borough, 40), str(b.district, 20), total, quorum, R.VOTE_BASIS[b.vote_basis] ? b.vote_basis : 'present',
+    b.remote_counts_quorum ? 1 : 0, b.charter_majority ? 1 : 0, u.board_id);
+  if (b.zoom_secret != null && b.zoom_secret !== '') run('UPDATE boards SET zoom_secret = ? WHERE id = ?', b.zoom_secret === '-' ? null : str(b.zoom_secret, 200), u.board_id);
   send(res, 200, { ok: true });
 }, { auth: true });
 route('GET', '/api/admin/users', async (req, res, p, b, u) => send(res, 200, all('SELECT id, name, email, role, created_at FROM users WHERE board_id = ? ORDER BY name', u.board_id)), { auth: true });
@@ -395,6 +485,18 @@ route('POST', '/api/admin/users', async (req, res, p, b, u) => {
   run('INSERT INTO users (board_id, email, name, pw_hash, role) VALUES (?,?,?,?,?)', u.board_id, email, str(b.name, 120) || email, hashPw(String(b.password)), b.role === 'admin' ? 'admin' : 'parliamentarian');
   send(res, 200, { ok: true });
 }, { auth: true });
+route('POST', '/api/admin/users/:id/reset-link', async (req, res, p, b, u) => {
+  requireAdmin(u);
+  const t = one('SELECT * FROM users WHERE id = ? AND board_id = ?', +p.id, u.board_id); if (!t) throw new HttpError(404, 'User not found');
+  const tok = createResetToken(t.id, 24 * 60 * 60e3);
+  const link = `${baseUrl(req)}/reset?token=${tok}`;
+  let emailed = false;
+  if (b.email && mailer.isConfigured()) {
+    try { await mailer.sendMail({ to: t.email, subject: 'Set your Motion Tracker password', text: `Hello ${t.name},\n\n${u.name} sent you a link to set your password for ${u.board_name} on the Community Board Motion Tracker:\n${link}\n\nThe link works once and expires in 24 hours.\n` }); emailed = true; }
+    catch (e) { console.error('Reset email failed:', e.message); }
+  }
+  send(res, 200, { link, emailed, expires_hours: 24 });
+}, { auth: true });
 route('DELETE', '/api/admin/users/:id', async (req, res, p, b, u) => {
   requireAdmin(u); if (+p.id === u.id) bad("You can't remove yourself.");
   run('DELETE FROM users WHERE id = ? AND board_id = ?', +p.id, u.board_id); send(res, 200, { ok: true });
@@ -403,11 +505,14 @@ route('GET', '/api/admin/members', async (req, res, p, b, u) => send(res, 200, a
 route('POST', '/api/admin/members', async (req, res, p, b, u) => {
   const names = String(b.names || b.name || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 100);
   if (!names.length) bad('Enter at least one name.');
-  tx(() => names.forEach(n => { const [nm, title] = n.split('|').map(s => s.trim()); run('INSERT INTO members (board_id, name, title) VALUES (?,?,?)', u.board_id, nm.slice(0, 120), (title || '').slice(0, 80) || null); }));
+  tx(() => names.forEach(n => {
+    const [nm, title, email] = n.split('|').map(s => s.trim());
+    run('INSERT INTO members (board_id, name, title, email) VALUES (?,?,?,?)', u.board_id, nm.slice(0, 120), (title || '').slice(0, 80) || null, (email || '').toLowerCase().slice(0, 200) || null);
+  }));
   send(res, 200, { ok: true });
 }, { auth: true });
 route('PUT', '/api/admin/members/:id', async (req, res, p, b, u) => {
-  run('UPDATE members SET name = ?, title = ?, active = ? WHERE id = ? AND board_id = ?', str(b.name, 120), str(b.title, 80) || null, b.active ? 1 : 0, +p.id, u.board_id); send(res, 200, { ok: true });
+  run('UPDATE members SET name = ?, title = ?, email = ?, active = ? WHERE id = ? AND board_id = ?', str(b.name, 120), str(b.title, 80) || null, str(b.email, 200).toLowerCase() || null, b.active ? 1 : 0, +p.id, u.board_id); send(res, 200, { ok: true });
 }, { auth: true });
 route('DELETE', '/api/admin/members/:id', async (req, res, p, b, u) => { run('DELETE FROM members WHERE id = ? AND board_id = ?', +p.id, u.board_id); send(res, 200, { ok: true }); }, { auth: true });
 
@@ -416,12 +521,14 @@ const ownMeeting = (u, id) => { const m = one('SELECT * FROM meetings WHERE id =
 route('GET', '/api/admin/meetings', async (req, res, p, b, u) => send(res, 200, all('SELECT m.*, (SELECT COUNT(*) FROM motions WHERE meeting_id = m.id) motion_count FROM meetings m WHERE board_id = ? ORDER BY COALESCE(meeting_date, created_at) DESC, id DESC', u.board_id)), { auth: true });
 route('POST', '/api/admin/meetings', async (req, res, p, b, u) => {
   const title = str(b.title, 200); if (!title) bad('Title is required.');
-  const id = Number(run('INSERT INTO meetings (board_id, title, meeting_date, location) VALUES (?,?,?,?)', u.board_id, title, str(b.meeting_date, 20) || null, str(b.location, 200) || null).lastInsertRowid);
+  const z = zoomFields(b);
+  const id = Number(run('INSERT INTO meetings (board_id, title, meeting_date, location, zoom_meeting_id, zoom_join_url) VALUES (?,?,?,?,?,?)', u.board_id, title, str(b.meeting_date, 20) || null, str(b.location, 200) || null, z.id, z.url).lastInsertRowid);
   send(res, 200, { id });
 }, { auth: true });
 route('PUT', '/api/admin/meetings/:id', async (req, res, p, b, u) => {
   const m = ownMeeting(u, p.id);
-  run('UPDATE meetings SET title = ?, meeting_date = ?, location = ? WHERE id = ?', str(b.title, 200) || m.title, str(b.meeting_date, 20) || null, str(b.location, 200) || null, m.id);
+  const z = zoomFields(b);
+  run('UPDATE meetings SET title = ?, meeting_date = ?, location = ?, zoom_meeting_id = ?, zoom_join_url = ? WHERE id = ?', str(b.title, 200) || m.title, str(b.meeting_date, 20) || null, str(b.location, 200) || null, z.id, z.url, m.id);
   broadcast(m.id); send(res, 200, { ok: true });
 }, { auth: true });
 route('DELETE', '/api/admin/meetings/:id', async (req, res, p, b, u) => { requireAdmin(u); const m = ownMeeting(u, p.id); run('DELETE FROM meetings WHERE id = ?', m.id); send(res, 200, { ok: true }); }, { auth: true });
@@ -448,10 +555,10 @@ route('PUT', '/api/admin/meetings/:id/display', async (req, res, p, b, u) => {
 }, { auth: true });
 route('PUT', '/api/admin/meetings/:id/attendance', async (req, res, p, b, u) => {
   const m = ownMeeting(u, p.id);
-  const list = Array.isArray(b.entries) ? b.entries : [{ member_id: b.member_id, present: b.present }];
+  const list = Array.isArray(b.entries) ? b.entries : [{ member_id: b.member_id, present: b.present, mode: b.mode }];
   tx(() => list.forEach(e => {
     if (!one('SELECT 1 FROM members WHERE id = ? AND board_id = ?', +e.member_id, u.board_id)) return;
-    run('INSERT INTO attendance (meeting_id, member_id, present) VALUES (?,?,?) ON CONFLICT(meeting_id, member_id) DO UPDATE SET present = excluded.present', m.id, +e.member_id, e.present ? 1 : 0);
+    setAttendance(m.id, +e.member_id, !!e.present, e.mode === 'remote' ? 'remote' : (e.mode === 'in_person' ? 'in_person' : null), 'manual');
   }));
   broadcast(m.id); send(res, 200, { ok: true });
 }, { auth: true });
@@ -469,6 +576,43 @@ route('POST', '/api/admin/motions/:id/action', async (req, res, p, b, u) => {
   broadcast(m.id); send(res, 200, { ok: true });
 }, { auth: true });
 
+// --- Zoom webhook: attendance sync. Authenticated by the board's Zoom secret token, not a session.
+route('POST', '/api/zoom/webhook/:slug', async (req, res, p, b) => {
+  const bd = one('SELECT * FROM boards WHERE slug = ?', p.slug);
+  if (!bd || !bd.zoom_secret) throw new HttpError(404, 'Not found');
+  if (!zoom.verify(bd.zoom_secret, req.headers, req.rawBody || '')) throw new HttpError(401, 'Bad signature');
+  if (b.event === 'endpoint.url_validation') return send(res, 200, zoom.urlValidation(bd.zoom_secret, String(b.payload && b.payload.plainToken || '')));
+  const obj = (b.payload && b.payload.object) || {}, part = obj.participant || {};
+  const joined = b.event === 'meeting.participant_joined', left = b.event === 'meeting.participant_left';
+  if (!joined && !left) return send(res, 200, { ok: true, ignored: b.event });
+  const zid = zoom.meetingIdDigits(obj.id);
+  const meetings = all("SELECT * FROM meetings WHERE board_id = ? AND zoom_meeting_id = ? AND status != 'adjourned'", bd.id, zid);
+  const members = all('SELECT id, name, email FROM members WHERE board_id = ? AND active = 1', bd.id);
+  const key = String(part.participant_user_id || part.user_id || part.id || part.email || part.user_name || '').slice(0, 200);
+  const member = zoom.matchMember(members, part);
+  for (const m of meetings) {
+    run(`INSERT INTO zoom_participants (meeting_id, participant_key, name, email, member_id, in_meeting) VALUES (?,?,?,?,?,?)
+      ON CONFLICT(meeting_id, participant_key) DO UPDATE SET name = excluded.name, email = excluded.email, member_id = excluded.member_id, in_meeting = excluded.in_meeting, updated_at = CURRENT_TIMESTAMP`,
+      m.id, key, str(part.user_name, 200), str(part.email, 200), member ? member.id : null, joined ? 1 : 0);
+    if (member) {
+      const cur = one('SELECT * FROM attendance WHERE meeting_id = ? AND member_id = ?', m.id, member.id);
+      if (joined && !(cur && cur.present && cur.mode === 'in_person')) { // never downgrade someone marked present in the room
+        setAttendance(m.id, member.id, true, 'remote', 'zoom'); logEvent(m.id, null, null, `${member.name} joined remotely via Zoom`);
+      }
+      // only Zoom-sourced attendance is removed when they leave; and only if no other Zoom session for them remains
+      if (left && cur && cur.source === 'zoom' && cur.mode === 'remote' && !one('SELECT 1 FROM zoom_participants WHERE meeting_id = ? AND member_id = ? AND in_meeting = 1', m.id, member.id)) {
+        setAttendance(m.id, member.id, false, 'remote', 'zoom'); logEvent(m.id, null, null, `${member.name} left the Zoom meeting`);
+      }
+    }
+    broadcast(m.id);
+  }
+  send(res, 200, { ok: true, matched: !!member, meetings: meetings.length });
+});
+route('GET', '/api/admin/meetings/:id/zoom', async (req, res, p, b, u) => {
+  const m = ownMeeting(u, p.id);
+  send(res, 200, all('SELECT z.name, z.email, z.in_meeting, z.member_id, mb.name member_name, z.updated_at FROM zoom_participants z LEFT JOIN members mb ON mb.id = z.member_id WHERE z.meeting_id = ? ORDER BY z.in_meeting DESC, z.name', m.id));
+}, { auth: true });
+
 // --- platform admin (verifies boards so the public can trust a listing)
 route('GET', '/api/platform/boards', async (req, res, p, b, u) => {
   if (!PLATFORM_ADMINS.includes(u.email)) throw new HttpError(403, 'Forbidden');
@@ -481,7 +625,7 @@ route('POST', '/api/platform/boards/:id/verify', async (req, res, p, b, u) => {
 
 // ---------------------------------------------------------------- pages & static
 const PAGES = [
-  [/^\/$/, 'index.html'], [/^\/signup$/, 'signup.html'], [/^\/login$/, 'login.html'],
+  [/^\/$/, 'index.html'], [/^\/signup$/, 'signup.html'], [/^\/login$/, 'login.html'], [/^\/forgot$/, 'forgot.html'], [/^\/reset$/, 'reset.html'],
   [/^\/admin$/, 'admin.html'], [/^\/admin\/meetings\/\d+$/, 'console.html'], [/^\/platform$/, 'platform.html'],
   [/^\/b\/[a-z0-9-]+$/, 'board.html'], [/^\/b\/[a-z0-9-]+\/live$/, 'display.html'],
   [/^\/b\/[a-z0-9-]+\/meetings\/\d+\/display$/, 'display.html'], [/^\/b\/[a-z0-9-]+\/meetings\/\d+$/, 'record.html'],
@@ -504,7 +648,7 @@ const server = http.createServer(async (req, res) => {
       const r = routes.find(r => r.method === req.method && r.re.test(url.pathname));
       if (!r) throw new HttpError(404, 'Not found');
       const m = url.pathname.match(r.re); const params = {}; r.keys.forEach((k, i) => (params[k] = decodeURIComponent(m[i + 1])));
-      if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'cbm') throw new HttpError(403, 'Missing request header'); // CSRF guard
+      if (req.method !== 'GET' && !url.pathname.startsWith('/api/zoom/webhook/') && req.headers['x-requested-with'] !== 'cbm') throw new HttpError(403, 'Missing request header'); // CSRF guard
       const user = currentUser(req);
       if (r.opts.auth && !user) throw new HttpError(401, 'Please sign in.');
       const body = req.method === 'GET' ? {} : await readBody(req);
@@ -513,6 +657,7 @@ const server = http.createServer(async (req, res) => {
     const page = PAGES.find(([re]) => re.test(url.pathname));
     if (page) return serveFile(res, page[1]);
     if (/^\/(js|css)\/[\w.-]+$/.test(url.pathname) || url.pathname === '/favicon.svg') return serveFile(res, url.pathname.slice(1));
+    if (/^\/docs\/[\w-]+\.md$/.test(url.pathname)) return fs.readFile(path.join(__dirname, url.pathname), (err, buf) => err ? send(res, 404, 'Not found') : send(res, 200, buf, { 'Content-Type': 'text/plain; charset=utf-8' }));
     send(res, 404, 'Not found');
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(e);

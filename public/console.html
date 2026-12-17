@@ -69,7 +69,17 @@
       <datalist id="memberList"></datalist>
     </div>
 
+    <div class="card"><details id="detailsBox"><summary>Meeting details &amp; Zoom</summary>
+      <form id="meetForm" class="grid2" style="margin-top:.4rem">
+        <div style="grid-column:1/-1"><label>Title</label><input name="title"></div>
+        <div><label>Date</label><input name="meeting_date" type="date"></div><div><label>Location</label><input name="location"></div>
+        <div><label>Zoom join link</label><input name="zoom_join_url" placeholder="https://…zoom.us/j/…"></div><div><label>Zoom meeting ID</label><input name="zoom_meeting_id"></div>
+        <div><button class="btn-sm">Save details</button></div>
+      </form></details>
+      <div id="zoomBox" style="margin-top:.6rem" hidden><div class="row" style="justify-content:space-between"><b>On Zoom now</b><span id="zoomSummary" class="muted"></span></div><div class="log" id="zoomList"></div></div>
+    </div>
     <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Attendance</h2><span id="attSummary" class="muted"></span></div>
+      <div class="hint">Tick present; click <b>Room / Remote</b> to switch how they attend. Zoom joins are marked remote automatically.</div>
       <div class="row" style="margin:.5rem 0"><button class="btn-sm btn-ghost" id="allPresent">Mark all present</button><button class="btn-sm btn-ghost" id="nonePresent">Clear</button><a class="btn btn-sm btn-ghost" href="/admin#members">Edit roster</a></div>
       <div class="attendance" id="attendance"></div>
     </div>

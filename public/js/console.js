@@ -37,7 +37,26 @@
 
   // ---------- attendance
   const setAtt = (entries) => api('PUT', `/api/admin/meetings/${meetingId}/attendance`, { entries }).then(refresh).catch(e => toast(e.message, 'error'));
-  $('#attendance').addEventListener('change', e => { if (e.target.dataset.mid) setAtt([{ member_id: +e.target.dataset.mid, present: e.target.checked }]); });
+  $('#attendance').addEventListener('change', e => { if (e.target.dataset.mid) { const mem = S.members.find(x => x.id === +e.target.dataset.mid); setAtt([{ member_id: mem.id, present: e.target.checked, mode: mem.mode }]); } });
+  $('#attendance').addEventListener('click', e => {
+    const id = e.target.dataset.modefor; if (!id) return;
+    const mem = S.members.find(x => x.id === +id);
+    setAtt([{ member_id: mem.id, present: true, mode: mem.mode === 'remote' ? 'in_person' : 'remote' }]);
+  });
+  // meeting details & Zoom
+  $('#meetForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api('PUT', `/api/admin/meetings/${meetingId}`, Object.fromEntries(new FormData(e.target))); toast('Details saved'); refresh(); } catch (err) { toast(err.message, 'error'); }
+  });
+  async function loadZoom() {
+    if (!S || !S.meeting.zoom_meeting_id) return ($('#zoomBox').hidden = true);
+    try {
+      const list = await api('GET', `/api/admin/meetings/${meetingId}/zoom`); $('#zoomBox').hidden = false;
+      const on = list.filter(z => z.in_meeting);
+      $('#zoomSummary').textContent = `${on.length} connected · ${on.filter(z => z.member_id).length} board members`;
+      $('#zoomList').innerHTML = on.length ? on.map(z => `<div>${esc(z.name || z.email || 'Participant')} ${z.member_id ? `<span class="pill ok">member: ${esc(z.member_name)}</span>` : '<span class="muted">(public / unmatched)</span>'}</div>`).join('') : '<div class="muted">No one connected yet — or Zoom attendance isn’t set up in Board settings.</div>';
+    } catch {}
+  }
   $('#allPresent').onclick = () => setAtt(S.members.map(m => ({ member_id: m.id, present: true })));
   $('#nonePresent').onclick = () => confirm('Clear attendance?') && setAtt(S.members.map(m => ({ member_id: m.id, present: false })));
 
@@ -131,14 +150,16 @@
     document.title = 'Console — ' + m.title;
     $('#mtitle').textContent = m.title;
     $('#mstatus').innerHTML = m.status === 'live' ? '<span class="pill live">● Live</span>' : `<span class="pill">${esc(m.status)}</span>`;
-    $('#quorumPill').innerHTML = S.members.length ? `<span class="pill ${S.quorum_met ? 'ok' : 'bad'}">${S.present} present · quorum ${S.board.quorum}</span>` : '';
+    $('#quorumPill').innerHTML = S.members.length ? `<span class="pill ${S.quorum_met ? 'ok' : 'bad'}">${S.present} present${S.remote ? ` (${S.remote} remote)` : ''} · quorum ${S.quorum_met ? 'met' : 'NOT met'} ${S.quorum_count}/${S.board.quorum}</span>` : '';
     $('#startBtn').hidden = m.status !== 'scheduled'; $('#endBtn').hidden = m.status !== 'live'; $('#reopenBtn').hidden = m.status !== 'adjourned';
     $('#undoBtn').disabled = !S.can_undo; $('#undoBtn').title = S.undo_label ? 'Undo: ' + S.undo_label : 'Nothing to undo';
     if (document.activeElement !== $('#agenda')) $('#agenda').value = m.agenda_item || '';
     if (document.activeElement !== $('#banner')) $('#banner').value = m.display_message || '';
     $('#memberList').innerHTML = S.members.map(x => `<option value="${esc(x.name)}">`).join('');
-    $('#attendance').innerHTML = S.members.length ? S.members.map(x => `<label><input type="checkbox" data-mid="${x.id}" ${x.present ? 'checked' : ''}>${esc(x.name)}</label>`).join('') : '<div class="muted">No roster yet. <a href="/admin#members">Add board members</a> to track attendance, quorum and roll-call votes.</div>';
-    $('#attSummary').textContent = S.members.length ? `${S.present} of ${S.board.total_members} (quorum ${S.board.quorum})` : '';
+    $('#attendance').innerHTML = S.members.length ? S.members.map(x => `<div class="att"><label><input type="checkbox" data-mid="${x.id}" ${x.present ? 'checked' : ''}>${esc(x.name)}</label>${x.present ? `<button type="button" class="mode ${x.mode}" data-modefor="${x.id}" title="${x.source === 'zoom' ? 'Marked by Zoom. ' : ''}Click to switch">${x.mode === 'remote' ? (x.source === 'zoom' ? 'Zoom' : 'Remote') : 'Room'}</button>` : ''}</div>`).join('') : '<div class="muted">No roster yet. <a href="/admin#members">Add board members</a> to track attendance, quorum and roll-call votes.</div>';
+    $('#attSummary').textContent = S.members.length ? `${S.in_person} in room${S.remote ? ' + ' + S.remote + ' remote' : ''} · quorum ${S.quorum_count}/${S.board.quorum}${S.remote && !S.board.remote_counts_quorum ? ' (room only)' : ''}` : '';
+    const mf = $('#meetForm'); if (!mf.contains(document.activeElement)) ['title', 'meeting_date', 'location', 'zoom_join_url', 'zoom_meeting_id'].forEach(k => mf[k].value = m[k] || '');
+    loadZoom();
     $('#log').innerHTML = S.events.map(e => `<div><span class="muted">${esc(fmtTime(e.ts))}</span> ${esc(e.message)}</div>`).join('') || '<div class="muted">Nothing yet.</div>';
     fillParents();
     const ae = document.activeElement;

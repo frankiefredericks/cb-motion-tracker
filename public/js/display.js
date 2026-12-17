@@ -41,9 +41,11 @@
     $('#boardName').innerHTML = esc(board.name) + (board.verified ? '' : ' <span style="font-size:.5em;color:var(--muted)">(unverified account)</span>');
     $('#meetingTitle').innerHTML = (meeting.status === 'live' ? '<span class="live-dot"></span>' : '') + esc(meeting.title) + (meeting.meeting_date ? ' · ' + esc(fmtDate(meeting.meeting_date)) : '');
     const qEl = $('#quorum');
-    if (state.members.length && meeting.status === 'live') { qEl.hidden = false; qEl.className = 'quorum ' + (state.quorum_met ? 'met' : 'not'); qEl.textContent = `${state.present} present · quorum ${board.quorum} ${state.quorum_met ? '✓' : '✗'}`; }
+    if (state.members.length && meeting.status === 'live') { qEl.hidden = false; qEl.className = 'quorum ' + (state.quorum_met ? 'met' : 'not'); qEl.textContent = state.remote
+      ? `${state.in_person} in room + ${state.remote} remote · quorum ${board.quorum}${board.remote_counts_quorum ? '' : ' in room'} ${state.quorum_met ? '✓' : '✗ not met'}`
+      : `${state.present} present · quorum ${board.quorum} ${state.quorum_met ? '✓' : '✗ not met'}`; }
     else qEl.hidden = true;
-    $('#footLeft').textContent = `${location.host}/b/${board.slug}`;
+    $('#footLeft').textContent = `Follow along: ${location.host}/b/${board.slug}` + (meeting.zoom_meeting_id ? `   ·   Zoom meeting ID ${meeting.zoom_meeting_id.replace(/(\d{3})(\d{3,4})(\d{4})$/, '$1 $2 $3')}` : '');
     $('#footRight').textContent = `Vote basis: ${{ cast: 'majority of votes cast', present: 'majority of members present', appointed: 'majority of appointed members' }[board.vote_basis]} · Robert's Rules of Order`;
 
     if (meeting.status === 'scheduled') return idle(board.name, meeting.title, meeting.meeting_date ? fmtDate(meeting.meeting_date) + ' — the meeting will begin shortly' : 'The meeting will begin shortly');
