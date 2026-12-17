@@ -10,7 +10,8 @@ Built on Robert's Rules of Order. It doesn't count votes; the person running the
 
 1. Connect the laptop to the projector, set to **extend** displays, not mirror.
 2. Open the site and choose your board from the **Community board** drop-down under **Meeting**. All 59 NYC boards are listed.
-   - Under **Members & committees for the drop-downs**, paste your members and committees once. **Moved by**, **Seconded by** and the agenda item then become drop-downs. The lists are saved on that laptop.
+   - For 31 boards, the members and committees published on nyc.gov are already loaded, so **Moved by**, **Seconded by** and the agenda item are drop-downs right away. Check that the list is current.
+   - For other boards, or to correct a list, open **Members & committees for the drop-downs** and paste the names. Your edits are saved on that laptop.
 3. Click **Open projector screen**. Drag that window onto the projector and click **Full screen** in its bottom-right corner, or press F11.
 4. Keep the control panel on the laptop:
    - **New motion** puts a motion on the floor. For an amendment, enter the words to strike or insert, and the screen shows the motion as it would read.
@@ -47,7 +48,7 @@ The `full-server` branch has a version with logins, a live view on audience phon
 index.html     Control panel (laptop)
 display.html   Projector screen
 js/boards.js   The 59 NYC community boards and typical committees
-js/rosters.js  Published member/committee lists per board (add yours here)
+js/rosters.js  Member/committee lists read from nyc.gov (refresh: scripts/fetch-rosters.sh)
 js/rules.js    Motion types and order of precedence (Robert's Rules), amendment wording and change highlighting
 js/store.js    Meeting state: saved in the browser, synced between the two windows, undo
 js/app.js      Control panel logic
