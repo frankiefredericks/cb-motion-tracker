@@ -80,3 +80,8 @@ details summary { cursor: pointer; font-weight: 600; }
 .mode { font-size: .68rem; padding: .05rem .4rem; border-radius: 999px; border: 1px solid #c8ced8; background: #fff; color: #555; font-weight: 700; }
 .mode.remote { background: #e7f0ff; color: #1d4ed8; border-color: #9db8f0; }
 .attendance { columns: 1; } @media (min-width: 1400px) { .attendance { columns: 2; } }
+#printArea { display: none; }
+@media print {
+  .topbar, .console, #howto, #toast { display: none !important; }
+  #printArea { display: block; padding: 0 1rem; } #printArea .mcard { break-inside: avoid; }
+}
